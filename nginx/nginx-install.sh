@@ -95,7 +95,7 @@ ngx_fancyindex_install() {
 # 获取 ngx-fancyindex- 最新稳定版版本号
 #echo "获取最新 OpenSSL 稳定版版本..."
 #fancyindex_VERSION=$(wget --tries=5 --waitretry=2 --no-check-certificate -qO- https://www.openssl.org/source/ | grep -oP 'openssl-\d+\.\d+\.\d+' | head -1 | sed 's/openssl-//')
-fancyindex_VERSION=0.5.2
+fancyindex_VERSION=0.6.0
 cd $NGINX_SRC_DIR || exit 1
 wget --tries=5 --waitretry=2 --no-check-certificate https://github.com/aperezdc/ngx-fancyindex/releases/download/v${fancyindex_VERSION}/ngx-fancyindex-${fancyindex_VERSION}.tar.xz
 tar -xJvf ngx-fancyindex-${fancyindex_VERSION}.tar.xz
