@@ -84,7 +84,7 @@ echo "正在升级已安装的软件包..."
 apt upgrade -y
 
 echo "正在安装常用软件包..."
-apt install vim curl wget ufw sudo lsof htop sscg -y
+apt install vim curl wget ufw sudo lsof htop -y
 
 # 设置语言为中文简体
 echo "正在设置系统语言为中文简体..."
