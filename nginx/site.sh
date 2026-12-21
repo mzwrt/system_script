@@ -90,11 +90,9 @@ setup_dns_api() {
         ali)
             if ! grep -q 'Ali_Key' "$SITE_ACME_ACCOUNT_CONF" 2>/dev/null; then
                 echo "首次使用阿里云 DNS，请输入 API 密钥"
-                #read -r -p "请输入邮箱: " site_account_email
                 read -r -p "Ali_Key: " Ali_Key
                 read -r -p "Ali_Secret: " Ali_Secret
                 export Ali_Key Ali_Secret
-                #acme.sh --register-account --accountemail "$site_account_email"
             else
                 echo "✅ 阿里云 DNS API 已配置"
             fi
@@ -102,11 +100,9 @@ setup_dns_api() {
         cf)
             if ! grep -q 'CF_Token' "$SITE_ACME_ACCOUNT_CONF" 2>/dev/null; then
                 echo "首次使用 Cloudflare DNS，请输入 API 密钥"
-                #read -r -p "请输入邮箱: " site_account_email
                 read -r -p "CF_Token: " CF_Token
                 read -r -p "CF_Account: " CF_Account
                 export CF_Token CF_Account
-                #acme.sh --register-account --accountemail "$site_account_email"
             else
                 echo "✅ Cloudflare DNS API 已配置"
             fi
@@ -115,24 +111,142 @@ setup_dns_api() {
 }
 
 # ----------------------------
-# 提取根域名
+# 二级公共后缀白名单
+#
+# 原理说明：
+#   全球部分国家/地区使用"二级公共后缀"，例如：
+#     edu.cn / ac.id / edu.pl / ac.in / co.uk
+#   这些后缀本身【不可注册】，不是真正的"根域名"。
+#   例如 lib.wszs.edu.pl 的可注册根域名是 wszs.edu.pl，
+#   而不是 edu.pl（edu.pl 是公共后缀，任何人都不能单独注册它）。
+#
+#   通配符证书必须针对"可注册根域名"申请，
+#   因此必须识别出正确的根域名，才能申请 *.wszs.edu.pl 而不是 *.edu.pl。
+# ----------------------------
+SITE_SECOND_LEVEL_TLDS=(
+    # 中国
+    "edu.cn" "gov.cn" "com.cn" "net.cn" "org.cn" "ac.cn" "mil.cn"
+    # 英国
+    "co.uk" "edu.uk" "gov.uk" "ac.uk" "org.uk" "me.uk" "net.uk" "ltd.uk" "plc.uk"
+    # 澳大利亚
+    "com.au" "edu.au" "gov.au" "net.au" "org.au" "id.au" "asn.au"
+    # 印度
+    "co.in" "edu.in" "gov.in" "ac.in" "org.in" "net.in" "res.in" "mil.in"
+    # 印度尼西亚
+    "co.id" "ac.id" "edu.id" "or.id" "gov.id" "net.id" "sch.id" "web.id" "my.id"
+    # 波兰
+    "edu.pl" "gov.pl" "com.pl" "org.pl" "net.pl" "ac.pl" "mil.pl"
+    # 巴西
+    "com.br" "edu.br" "gov.br" "org.br" "net.br" "mil.br" "art.br" "coop.br"
+    # 日本
+    "co.jp" "ac.jp" "ed.jp" "go.jp" "or.jp" "ne.jp" "ad.jp"
+    # 韩国
+    "co.kr" "ac.kr" "go.kr" "or.kr" "ne.kr" "re.kr" "mil.kr"
+    # 南非
+    "co.za" "ac.za" "edu.za" "gov.za" "org.za" "net.za" "mil.za"
+    # 新西兰
+    "co.nz" "ac.nz" "edu.nz" "gov.nz" "net.nz" "org.nz"
+    # 阿根廷
+    "com.ar" "edu.ar" "gov.ar" "org.ar" "net.ar" "mil.ar"
+    # 墨西哥
+    "com.mx" "edu.mx" "gob.mx" "org.mx" "net.mx"
+    # 安哥拉（你的实际业务场景）
+    "co.ao" "ed.ao" "gv.ao" "og.ao" "pb.ao" "it.ao"
+    # 葡萄牙
+    "edu.pt" "gov.pt" "com.pt" "org.pt" "net.pt"
+    # 越南
+    "edu.vn" "gov.vn" "com.vn" "net.vn" "org.vn" "ac.vn"
+    # 新加坡
+    "edu.sg" "gov.sg" "com.sg" "net.sg" "org.sg" "per.sg"
+    # 香港
+    "edu.hk" "gov.hk" "com.hk" "idv.hk" "net.hk" "org.hk"
+    # 台湾
+    "edu.tw" "gov.tw" "com.tw" "org.tw" "net.tw" "idv.tw" "mil.tw"
+    # 菲律宾
+    "edu.ph" "gov.ph" "com.ph" "net.ph" "org.ph" "mil.ph"
+    # 马来西亚
+    "edu.my" "gov.my" "com.my" "net.my" "org.my" "mil.my"
+    # 泰国
+    "ac.th" "co.th" "go.th" "net.th" "or.th" "in.th"
+    # 巴基斯坦
+    "edu.pk" "gov.pk" "com.pk" "net.pk" "org.pk" "mil.pk"
+    # 尼日利亚
+    "edu.ng" "gov.ng" "com.ng" "net.ng" "org.ng" "mil.ng"
+    # 肯尼亚
+    "ac.ke" "co.ke" "go.ke" "ne.ke" "or.ke"
+    # 埃及
+    "edu.eg" "gov.eg" "com.eg" "net.eg" "org.eg"
+    # 俄罗斯
+    "edu.ru" "gov.ru" "com.ru" "net.ru" "org.ru" "mil.ru"
+    # 乌克兰
+    "edu.ua" "gov.ua" "com.ua" "net.ua" "org.ua" "mil.ua"
+    # 意大利（部分地区性后缀）
+    "edu.it" "gov.it"
+    # 西班牙
+    "edu.es" "gob.es" "com.es" "org.es" "nom.es"
+    # 哥伦比亚
+    "edu.co" "gov.co" "com.co" "net.co" "org.co" "mil.co"
+    # 秘鲁
+    "edu.pe" "gob.pe" "com.pe" "net.pe" "org.pe" "mil.pe"
+    # 智利
+    "edu.cl" "gov.cl" "com.cl" "net.cl" "org.cl" "mil.cl"
+)
+
+# ----------------------------
+# 提取根域名（支持二级公共后缀）
+#
+# 工作流程：
+#   1. 去掉通配符前缀 "*."（如果有）
+#   2. 提取域名最后两段，组成"疑似后缀"
+#   3. 在白名单中查找：如果命中 → 取最后三段作为根域名
+#                      如果未命中 → 取最后两段作为根域名
+#
+# 示例：
+#   lib.wszs.edu.pl  → 后缀 edu.pl 命中白名单 → 根域名 wszs.edu.pl
+#   sub.example.com  → 后缀 example.com 未命中  → 根域名 example.com
+#   portal.ac.id     → 后缀 ac.id 命中白名单   → 根域名 portal.ac.id（仅2段+后缀，原样返回）
 # ----------------------------
 get_root_domain() {
     local DOMAIN="$1"
-    # 仅适用于常规域名，例如 sub.example.com -> example.com
-    echo "$DOMAIN" | awk -F. '{n=NF; print $(n-1)"."$n}'
+    # 去掉可能存在的通配符前缀 "*."
+    DOMAIN="${DOMAIN#\*.}"
+
+    # 提取最后两段，作为"疑似公共后缀"进行白名单匹配
+    local SUFFIX
+    SUFFIX=$(echo "$DOMAIN" | awk -F. '{n=NF; print $(n-1)"."$n}')
+
+    local is_second_level=0
+    for tld in "${SITE_SECOND_LEVEL_TLDS[@]}"; do
+        if [[ "$SUFFIX" == "$tld" ]]; then
+            is_second_level=1
+            break
+        fi
+    done
+
+    if [[ "$is_second_level" -eq 1 ]]; then
+        # 命中二级公共后缀：取最后三段作为根域名
+        # 如果域名本身总段数不足三段（如直接输入 edu.pl），则原样返回
+        echo "$DOMAIN" | awk -F. '{
+            n=NF
+            if (n >= 3) print $(n-2)"."$(n-1)"."$n
+            else print $0
+        }'
+    else
+        # 普通后缀：取最后两段作为根域名
+        echo "$DOMAIN" | awk -F. '{n=NF; print $(n-1)"."$n}'
+    fi
 }
 
 # ----------------------------
 # 证书申请（通配符）
 # ----------------------------
-declare -A CERT_APPLIED  # 用于记录已申请的根域名
+declare -A CERT_APPLIED  # 记录本次运行中已申请的根域名，避免重复申请
 
 issue_cert_wildcard() {
     local DOMAIN="$1"
     local ROOT_DOMAIN
     ROOT_DOMAIN=$(get_root_domain "$DOMAIN")
-    
+
     if [[ -n "${CERT_APPLIED[$ROOT_DOMAIN]+x}" ]]; then
         echo "✅ 根域名 $ROOT_DOMAIN 已申请通配符证书，跳过"
         return
@@ -161,7 +275,7 @@ issue_cert_wildcard() {
 }
 
 # ----------------------------
-# Nginx 配置检查
+# Nginx 配置检查与重载
 # ----------------------------
 nginx_reload() {
     if nginx -t >/dev/null 2>&1; then
@@ -193,7 +307,6 @@ create_site() {
         mkdir -p "$SITE_CONF_DIR" "$SITE_ENABLED_DIR" "$SITE_SSL_BASE_DIR"
         chmod 750 "$SITE_SSL_BASE_DIR"
         chown -R root:$SITE_NGINX_GROUP "$SITE_SSL_BASE_DIR"
-        
 
         # 下载模板
         if [ ! -f "$CONF_FILE" ]; then
@@ -202,7 +315,7 @@ create_site() {
             ln -sf "$CONF_FILE" "$SITE_ENABLED_DIR/"
         fi
 
-        # 替换变量
+        # 替换模板变量
         sed -i \
             -e "s|%DOMAIN%|$DOMAIN|g" \
             -e "s|%WEB_ROOT%|$WEB_ROOT|g" \
@@ -210,120 +323,98 @@ create_site() {
             -e "s|%SITE_OPT%|$SITE_OPT|g" \
             "$CONF_FILE"
 
-            
-## 因为前面文件权限配置错误，这里修正权限，
-## 1. 修正路径笔误：精准在 /opt/nginx/logs 内部创建 7 个缓存和临时目录
-mkdir -p "$SITE_DIR/logs/uwsgi_temp" \
-             "$SITE_DIR/logs/client_body_temp" \
-             "$SITE_DIR/logs/scgi_temp" \
-             "$SITE_DIR/logs/fastcgi_temp" \
-             "$SITE_DIR/logs/nginx-fastcgi-cache" \
-             "$SITE_DIR/logs/proxy_temp_dir" \
-             "$SITE_DIR/logs/proxy_cache_dir" \
-             "$SITE_DIR/logs/modsec_tmp" \
-             "$SITE_DIR/logs/modsec_data" \
-             "$SITE_CONF_DIR" "$SITE_ENABLED_DIR" "$SITE_SSL_BASE_DIR"
+        # 创建缓存和临时目录
+        mkdir -p "$SITE_DIR/logs/uwsgi_temp" \
+                 "$SITE_DIR/logs/client_body_temp" \
+                 "$SITE_DIR/logs/scgi_temp" \
+                 "$SITE_DIR/logs/fastcgi_temp" \
+                 "$SITE_DIR/logs/nginx-fastcgi-cache" \
+                 "$SITE_DIR/logs/proxy_temp_dir" \
+                 "$SITE_DIR/logs/proxy_cache_dir" \
+                 "$SITE_DIR/logs/modsec_tmp" \
+                 "$SITE_DIR/logs/modsec_data" \
+                 "$SITE_CONF_DIR" "$SITE_ENABLED_DIR" "$SITE_SSL_BASE_DIR"
 
-# 1. 强行创建专门收拢在 logs 下的 Modsec 读写特区
-mkdir -p /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
-touch /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
+        # 创建 ModSecurity 日志文件
+        mkdir -p /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
+        touch /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
 
-# 2. 批量微雕读写特区的权限，确保 www-data 组有权写入，root 拥有所有权
-chown -R root:www-data /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
-chmod -R 770 /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
-chown root:www-data /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
-chmod 660 /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
+        # 设置 ModSecurity 读写目录权限
+        chown -R root:www-data /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
+        chmod -R 770 /opt/nginx/logs/modsec_tmp /opt/nginx/logs/modsec_data
+        chown root:www-data /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
+        chmod 660 /opt/nginx/logs/modsec_audit.log /opt/nginx/logs/modsec_debug.log
 
-# 3. 规范你的规则库只读权限（防止被木马篡改）
-chown -R root:www-data /opt/owasp/ /opt/nginx/src/ModSecurity/
-find /opt/owasp/ -type d -exec chmod 750 {} \;
-find /opt/owasp/ -type f -exec chmod 640 {} \;
+        # 规范规则库只读权限（防止木马篡改）
+        chown -R root:www-data /opt/owasp/ /opt/nginx/src/ModSecurity/
+        find /opt/owasp/ -type d -exec chmod 750 {} \;
+        find /opt/owasp/ -type f -exec chmod 640 {} \;
 
-# 精准锁定这三个核心动态库文件的属组为 www-data，并赋予 640 只读权限
-chown root:www-data /usr/lib/libmodsecurity.so*
-chmod 644 /usr/lib/libmodsecurity.so*
+        # 锁定核心动态库权限
+        chown root:www-data /usr/lib/libmodsecurity.so*
+        chmod 644 /usr/lib/libmodsecurity.so*
 
-# 2. 允许 nginx 用户和组穿透 /opt 和 /opt/nginx 顶级目录
-chmod g+x "$SITE_OPT"
-chmod g+x "$SITE_DIR"
+        # 允许 nginx 用户穿透 /opt 和 /opt/nginx 顶级目录
+        chmod g+x "$SITE_OPT"
+        chmod g+x "$SITE_DIR"
 
-# 3. 将配置目录和证书目录的【属组】强行修改为 www-data 组
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/conf"
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/conf.d"
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/ssl"  # 证书上级目录建议保持 root 拥有
+        # 修正配置目录和证书目录属组
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/conf"
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/conf.d"
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/ssl"
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_SSL_BASE_DIR"
 
-# 特别注意：将证书私钥所在目录属组变更为 www-data，以便 Nginx 工作进程读取
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_SSL_BASE_DIR"
+        # 规范配置目录权限
+        find "$SITE_DIR/conf" -type d -exec chmod 750 {} \;
+        find "$SITE_DIR/conf" -type f -exec chmod 640 {} \;
 
-# 4. 严格规范 Nginx 配置与证书目录权限（750）与文件权限（640）
-find "$SITE_DIR/conf" -type d -exec chmod 750 {} \;
-find "$SITE_DIR/conf" -type f -exec chmod 640 {} \;
+        find "$SITE_DIR/conf.d" -type d -exec chmod 750 {} \;
+        find "$SITE_DIR/conf.d" -type f -exec chmod 640 {} \;
 
-find "$SITE_DIR/conf.d" -type d -exec chmod 750 {} \;
-find "$SITE_DIR/conf.d" -type f -exec chmod 640 {} \;
+        find "$SITE_SSL_BASE_DIR" -type d -exec chmod 750 {} \;
+        find "$SITE_SSL_BASE_DIR" -type f -exec chmod 640 {} \;
 
-find "$SITE_SSL_BASE_DIR" -type d -exec chmod 750 {} \;
-find "$SITE_SSL_BASE_DIR" -type f -exec chmod 640 {} \;
+        # 允许 Nginx 进程穿透 /www 顶级目录
+        chmod g+x "$SITE_NGINX_ROOT"
 
+        # 修正网站根目录属组
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_NGINX_ROOT_DIR"
 
-# 5. 允许 Nginx 进程穿透 /www 顶级目录
-chmod g+x "$SITE_NGINX_ROOT"
+        # 全盘锁定网站根目录权限（防木马篡改 WordPress 核心源码）
+        find "$SITE_NGINX_ROOT_DIR" -type d -exec chmod 750 {} \;
+        find "$SITE_NGINX_ROOT_DIR" -type f -exec chmod 640 {} \;
 
-# 6. 将网站根目录的属组变更为 www-data 组
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_NGINX_ROOT_DIR"
+        # 修正 logs 目录权限
+        chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/logs"
+        chmod -R 750 "$SITE_DIR/logs"
 
-# 先全盘应用 750 / 640 严苛只读权限，锁死 WordPress 核心源码阻止木马篡改
-find "$SITE_NGINX_ROOT_DIR" -type d -exec chmod 750 {} \;
-find "$SITE_NGINX_ROOT_DIR" -type f -exec chmod 640 {} \;
+        # 下载并部署 WordPress
+        echo "正在下载最新的 WordPress 官方源码..."
+        curl -o /tmp/wordpress.tar.gz https://wordpress.org/latest.tar.gz
 
-# 7. 确保 /opt/nginx/logs 目录及其子缓存目录允许 www-data 组绝对读写（770）
-chown -R root:"$SITE_NGINX_GROUP" "$SITE_DIR/logs"
-chmod -R 750 "$SITE_DIR/logs"
+        echo "正在解压并部署到网站根目录: $WEB_ROOT"
+        mkdir -p "$WEB_ROOT"
+        tar -zxf /tmp/wordpress.tar.gz -C "$WEB_ROOT" --strip-components=1
 
-# =======================================================================
-# 1. 自动化下载与解压 WordPress（直接注入到你的变量路径）
-# =======================================================================
-echo "正在下载最新的 WordPress 官方源码..."
-# 下载最新的 WordPress 压缩包，存放到 /tmp 目录
-curl -o /tmp/wordpress.tar.gz https://wordpress.org/latest.tar.gz
+        # 修正 WordPress 目录权限
+        chmod g+x "$SITE_NGINX_ROOT" "$SITE_NGINX_ROOT_DIR"
+        chown -R www-data:www-data "$WEB_ROOT"
+        find "$WEB_ROOT" -type d -exec chmod 755 {} \;
+        find "$WEB_ROOT" -type f -exec chmod 644 {} \;
+        chmod 440 "$WEB_ROOT/wp-config-sample.php"
 
-echo "正在解压并部署到网站根目录: $WEB_ROOT"
-# 创建根目录（如果不存在）
-mkdir -p "$WEB_ROOT"
+        # 清理临时文件
+        rm -f /tmp/wordpress.tar.gz
 
-# 解压并利用 --strip-components=1 直接把解压出的 wordpress 文件夹内部文件
-# 释放到 $SITE_NGINX_ROOT_DIR 正下方，而不是多套一层名为 "wordpress" 的外壳
-tar -zxf /tmp/wordpress.tar.gz -C "$WEB_ROOT" --strip-components=1
+        # 放行 WordPress 媒体上传目录写权限
+        if [ -d "$WEB_ROOT/wp-content" ]; then
+            chown -R "$SITE_NGINX_USER":"$SITE_NGINX_GROUP" "$WEB_ROOT/wp-content"
+            find "$WEB_ROOT/wp-content" -type d -exec chmod 775 {} \;
+            find "$WEB_ROOT/wp-content" -type f -exec chmod 664 {} \;
+        fi
 
-# 1. 穿透父级目录（确保 www-data 可以进入）
-chmod g+x "$SITE_NGINX_ROOT" "$SITE_NGINX_ROOT_DIR"
-
-# 2. 一键全量更改属主和属组为 www-data
-chown -R www-data:www-data "$WEB_ROOT"
-
-# 3. 规范目录权限：755（所有者可读写执行，组和其他人只读/可穿透）
-find "$WEB_ROOT" -type d -exec chmod 755 {} \;
-
-# 4. 规范文件权限：644（所有者可读写，组和其他人严格只读）
-find "$WEB_ROOT" -type f -exec chmod 644 {} \;
-
-# 5. 核心配置文件特殊保护（虽然属于 www-data，但也只给只读，防意外篡改）
-chmod 440 "$WEB_ROOT/wp-config-sample.php"
-
-# 清理临时下载包
-rm -f /tmp/wordpress.tar.gz
-
-# 【关键追加】：精准放行 WP 媒体上传和多媒体目录，允许 www-data(PHP-FPM) 写入
-# 如果你的 WordPress 下面有特殊的缓存目录（如 wp-content/cache），也按此法处理
-if [ -d "$WEB_ROOT/wp-content" ]; then
-    chown -R "$SITE_NGINX_USER":"$SITE_NGINX_GROUP" "$WEB_ROOT/wp-content"
-    find "$WEB_ROOT/wp-content" -type d -exec chmod 775 {} \;
-    find "$WEB_ROOT/wp-content" -type f -exec chmod 664 {} \;
-fi
-
-# 替换残留 NGINX 字段
-sed -i "s|nginx/\$nginx_version|CloudFlare|g" "$SITE_DIR/conf/fastcgi.conf"
-
+        # 隐藏 nginx 版本信息
+        sed -i "s|nginx/\$nginx_version|CloudFlare|g" "$SITE_DIR/conf/fastcgi.conf"
 
         # 申请通配符证书
         issue_cert_wildcard "$DOMAIN" || echo "⚠️ $DOMAIN 证书申请失败，可重试"
@@ -337,6 +428,9 @@ sed -i "s|nginx/\$nginx_version|CloudFlare|g" "$SITE_DIR/conf/fastcgi.conf"
     nginx_reload
 }
 
+# ----------------------------
+# 删除网站
+# ----------------------------
 delete_site() {
     local DOMAINS="$1"
 
@@ -352,9 +446,9 @@ delete_site() {
         local ROOT_DOMAIN
         ROOT_DOMAIN=$(get_root_domain "$DOMAIN")
 
-        # 检查是否还有其他域名（顶级或二级）使用该根域名证书
+        # 检查是否还有其他域名使用该根域名的证书
         local REMAINING=0
-        for d in $SITE_NGINX_ROOT_DIR/*; do
+        for d in "$SITE_NGINX_ROOT_DIR"/*; do
             [[ -d "$d" ]] || continue
             local DN
             DN=$(basename "$d")
@@ -377,9 +471,9 @@ delete_site() {
     nginx_reload
 }
 
-# ============================
+# ----------------------------
 # 主菜单
-# ============================
+# ----------------------------
 while true; do
     echo
     echo "请选择操作："
