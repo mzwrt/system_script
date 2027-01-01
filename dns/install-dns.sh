@@ -80,6 +80,21 @@ except ValueError:
 PY
 }
 
+validate_ssh_settings() {
+    local settings=$1 setting key actual
+    for setting in 'permitrootlogin no' 'pubkeyauthentication yes' \
+                   'passwordauthentication no' 'kbdinteractiveauthentication no' \
+                   'allowtcpforwarding no'; do
+        if ! grep -Fxq -- "$setting" <<< "$settings"; then
+            key=${setting%% *}
+            actual=$(grep -E "^${key} " <<< "$settings" || true)
+            printf 'SSH 加固未生效: 预期 %s；实际 %s\n' \
+                "$setting" "${actual:-未找到}" >&2
+            return 1
+        fi
+    done
+}
+
 if [[ ${1:-} == --self-test ]]; then
     valid_domain dns.example.com
     if valid_domain 'bad";example.com'; then fail '无效域名校验失败。'; fi
@@ -87,6 +102,12 @@ if [[ ${1:-} == --self-test ]]; then
     [[ $(valid_networks '192.0.2.1,2001:db8::/48') == '192.0.2.1/32,2001:db8::/48' ]]
     if valid_networks '0.0.0.0/0' 2>/dev/null; then fail '全网 CIDR 校验失败。'; fi
     if valid_networks '192.0.2.1,broken' 2>/dev/null; then fail '无效 CIDR 校验失败。'; fi
+    ssh_test_settings=$(printf '%s\n' 'permitrootlogin no' 'pubkeyauthentication yes' \
+        'passwordauthentication no' 'kbdinteractiveauthentication no' 'allowtcpforwarding no')
+    validate_ssh_settings "$ssh_test_settings" || fail 'SSH 校验自测失败。'
+    if validate_ssh_settings "${ssh_test_settings/permitrootlogin no/permitrootlogin yes}" 2>/dev/null; then
+        fail 'SSH 错误配置校验自测失败。'
+    fi
     note '输入校验自测通过。'
     exit 0
 fi
@@ -524,11 +545,10 @@ ClientAliveCountMax 2
 EOF
 chmod 0644 /etc/ssh/sshd_config.d/00-dns-install.conf
 sshd -t
-for setting in 'permitrootlogin no' 'pubkeyauthentication yes' \
-               'passwordauthentication no' 'kbdinteractiveauthentication no' \
-               'allowtcpforwarding no'; do
-    sshd -T | grep -Fxq "$setting" || fail "SSH 加固未生效: $setting"
-done
+if ! ssh_effective_settings=$(sshd -T); then
+    fail '无法读取 SSH 生效配置。'
+fi
+validate_ssh_settings "$ssh_effective_settings" || fail 'SSH 加固验证失败。'
 systemctl reload ssh.service
 note '请在第二个终端用非 root 密钥登录并确认 sudo 可用。'
 note '5 分钟内未确认会自动回滚 SSH 加固并关闭 UFW；请保持当前会话。'
